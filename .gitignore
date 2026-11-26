@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+*.log
+.DS_Store
+tsconfig.tsbuildinfo
+
+# Secrets — never commit API keys
+.env
+.env.*
+!.env.local.example
+env.local
+
+# Local spend tracking
+data/

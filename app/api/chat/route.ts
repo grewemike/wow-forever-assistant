@@ -1,0 +1,189 @@
+import { NextRequest, NextResponse } from "next/server";
+import type Anthropic from "@anthropic-ai/sdk";
+import { anthropic, MODEL } from "@/lib/anthropic";
+import { getSystemPrompt } from "@/lib/systemPrompt";
+import { TOOL_DEFINITIONS, dispatchTool } from "@/lib/tools";
+import { addCosts, costOf, ZERO_COST } from "@/lib/pricing";
+import { getUsageSummary, recordSpend } from "@/lib/usageStore";
+
+export const runtime = "nodejs";
+
+const CUSTOM_TOOL_NAMES = new Set(TOOL_DEFINITIONS.map((t) => t.name));
+
+const TOOLS: Anthropic.Messages.ToolUnion[] = [
+  ...TOOL_DEFINITIONS,
+  // Server-side tool — Anthropic runs the search, no client execution needed.
+  { type: "web_search_20260209", name: "web_search" },
+];
+
+const MAX_TOOL_ITERATIONS = 6;
+
+export async function POST(req: NextRequest) {
+  let body: { messages?: Anthropic.MessageParam[]; message?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return NextResponse.json(
+      { error: "ANTHROPIC_API_KEY is not set on the server. Copy .env.local.example to .env.local and fill it in." },
+      { status: 500 }
+    );
+  }
+
+  const priorMessages = body.messages ?? [];
+  const userText = body.message ?? "";
+  if (!userText.trim() && priorMessages.length === 0) {
+    return NextResponse.json({ error: "Empty message" }, { status: 400 });
+  }
+
+  const messages: Anthropic.MessageParam[] = [
+    ...priorMessages,
+    // Content as an array (not a bare string) so markCacheBreakpoint below has
+    // a content block it can tag, uniformly with tool_result messages.
+    ...(userText.trim()
+      ? [{ role: "user" as const, content: [{ type: "text" as const, text: userText }] }]
+      : []),
+  ];
+
+  // messages we return get round-tripped through the client and back as next
+  // turn's priorMessages — including any cache_control we set on them. Strip
+  // inherited tags before this request adds its own, or they accumulate one
+  // per turn and blow past the API's 4-breakpoint limit after a few messages.
+  for (const m of messages) {
+    if (Array.isArray(m.content)) {
+      for (const block of m.content) {
+        delete (block as { cache_control?: unknown }).cache_control;
+      }
+    }
+  }
+
+  // web_search's dynamic filtering runs code execution server-side and spins
+  // up a container; if a custom tool_use lands in the same turn, the follow-up
+  // request must carry that container id forward or the API 400s.
+  let containerId: string | undefined;
+
+  // Keep exactly one active prompt-cache breakpoint on the growing message
+  // history, moving it to the newest message each iteration and clearing the
+  // old one — a tool-heavy turn makes several sequential requests, and each
+  // one should reuse everything before its latest addition instead of
+  // reprocessing the whole conversation at full price.
+  // Estimated cost of every API request made while answering this message.
+  let turnCost = ZERO_COST;
+
+  let cacheMarkedIndex = -1;
+  function markCacheBreakpoint() {
+    if (cacheMarkedIndex >= 0 && cacheMarkedIndex < messages.length) {
+      const prevContent = messages[cacheMarkedIndex].content;
+      if (Array.isArray(prevContent) && prevContent.length > 0) {
+        delete (prevContent[prevContent.length - 1] as { cache_control?: unknown }).cache_control;
+      }
+    }
+    const idx = messages.length - 1;
+    const content = messages[idx]?.content;
+    if (Array.isArray(content) && content.length > 0) {
+      (content[content.length - 1] as { cache_control?: unknown }).cache_control = {
+        type: "ephemeral",
+        ttl: "1h",
+      };
+      cacheMarkedIndex = idx;
+    }
+  }
+
+  try {
+    for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
+      markCacheBreakpoint();
+
+      const response = await anthropic.messages.create({
+        model: MODEL,
+        max_tokens: 4096,
+        system: [
+          {
+            type: "text",
+            text: getSystemPrompt(),
+            // System (and the tools rendered before it) only change when the
+            // raid-unlock date passes, so they are byte-identical across
+            // requests — this is the single highest-value cache breakpoint.
+            cache_control: { type: "ephemeral", ttl: "1h" },
+          },
+        ],
+        tools: TOOLS,
+        output_config: { effort: "medium" },
+        container: containerId,
+        messages,
+      });
+
+      if (response.container?.id) {
+        containerId = response.container.id;
+      }
+
+      const u = response.usage;
+      const reqCost = costOf(response.model, u);
+      turnCost = addCosts(turnCost, reqCost);
+      // Record per request, not per turn, so a turn that later errors out
+      // still counts what it already spent.
+      await recordSpend(reqCost).catch((e) => console.error("[usage] could not save:", e));
+      console.log(
+        `[usage] model=${response.model} in=${u.input_tokens} out=${u.output_tokens} ` +
+          `cache_write=${u.cache_creation_input_tokens ?? 0} cache_read=${u.cache_read_input_tokens ?? 0} ` +
+          `searches=${reqCost.webSearches} est=$${reqCost.usd.toFixed(4)}`
+      );
+
+      if (response.stop_reason === "refusal") {
+        return NextResponse.json(
+          { error: "The model declined to answer this request.", messages, cost: turnCost, usage: await getUsageSummary() },
+          { status: 200 }
+        );
+      }
+
+      messages.push({ role: "assistant", content: response.content });
+
+      const toolUses = response.content.filter(
+        (b): b is Anthropic.ToolUseBlock => b.type === "tool_use"
+      );
+
+      if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
+        const textBlocks = response.content.filter((b) => b.type === "text") as Anthropic.TextBlock[];
+        const reply = textBlocks.map((b) => b.text).join("\n\n");
+        return NextResponse.json({ reply, messages, cost: turnCost, usage: await getUsageSummary() });
+      }
+
+      // Only our custom (client-executed) tools need a result appended here —
+      // server-side tools like web_search resolve automatically within the
+      // same response and don't produce a tool_use block we need to answer.
+      const customCalls = toolUses.filter((t) => CUSTOM_TOOL_NAMES.has(t.name));
+      if (customCalls.length === 0) {
+        // Only server-side tools were used but stop_reason was tool_use
+        // (shouldn't normally happen) — re-send to let the model continue.
+        continue;
+      }
+
+      const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
+        customCalls.map(async (call) => {
+          const result = await dispatchTool(call.name, call.input);
+          return {
+            type: "tool_result" as const,
+            tool_use_id: call.id,
+            content: JSON.stringify(result),
+          };
+        })
+      );
+
+      messages.push({ role: "user", content: toolResults });
+    }
+
+    return NextResponse.json(
+      { error: "Too many tool iterations without a final answer.", messages, cost: turnCost, usage: await getUsageSummary() },
+      { status: 200 }
+    );
+  } catch (err) {
+    console.error(err);
+    const message = err instanceof Error ? err.message : String(err);
+    return NextResponse.json(
+      { error: message, cost: turnCost, usage: await getUsageSummary().catch(() => null) },
+      { status: 500 }
+    );
+  }
+}
