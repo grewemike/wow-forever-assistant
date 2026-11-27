@@ -13,3 +13,7 @@ env.local
 
 # Local spend tracking
 data/
+
+# Zone map images are Blizzard's artwork — keep them local, don't publish
+public/maps/*
+!public/maps/README.md

@@ -5,6 +5,7 @@ import { getSystemPrompt } from "@/lib/systemPrompt";
 import { TOOL_DEFINITIONS, dispatchTool } from "@/lib/tools";
 import { addCosts, costOf, ZERO_COST } from "@/lib/pricing";
 import { getUsageSummary, recordSpend } from "@/lib/usageStore";
+import { buildZoneMap, QuestRegistry, type ZoneMap } from "@/lib/maps";
 
 export const runtime = "nodejs";
 
@@ -72,6 +73,9 @@ export async function POST(req: NextRequest) {
   // reprocessing the whole conversation at full price.
   // Estimated cost of every API request made while answering this message.
   let turnCost = ZERO_COST;
+  // Quests seen in tool results this turn, and maps the model asked to show.
+  const registry = new QuestRegistry();
+  const maps: ZoneMap[] = [];
 
   let cacheMarkedIndex = -1;
   function markCacheBreakpoint() {
@@ -147,7 +151,7 @@ export async function POST(req: NextRequest) {
       if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
         const textBlocks = response.content.filter((b) => b.type === "text") as Anthropic.TextBlock[];
         const reply = textBlocks.map((b) => b.text).join("\n\n");
-        return NextResponse.json({ reply, messages, cost: turnCost, usage: await getUsageSummary() });
+        return NextResponse.json({ reply, messages, maps, cost: turnCost, usage: await getUsageSummary() });
       }
 
       // Only our custom (client-executed) tools need a result appended here —
@@ -160,16 +164,33 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
-        customCalls.map(async (call) => {
-          const result = await dispatchTool(call.name, call.input);
-          return {
-            type: "tool_result" as const,
-            tool_use_id: call.id,
-            content: JSON.stringify(result),
-          };
-        })
-      );
+      // Data tools run in parallel first; maps run after, so they can use
+      // quest records returned by data tools in the same step.
+      const runCall = async (call: Anthropic.ToolUseBlock): Promise<Anthropic.ToolResultBlockParam> => {
+        let result: unknown;
+        if (call.name === "show_zone_map") {
+          if (maps.length >= 3) {
+            result = { shown: false, note: "Already showing 3 maps for this reply; skip the rest." };
+          } else {
+            const built = await buildZoneMap(registry, call.input as any);
+            if (built.map) maps.push(built.map);
+            result = built.summary;
+          }
+        } else {
+          result = await dispatchTool(call.name, call.input);
+          registry.ingest(call.name, result);
+        }
+        return { type: "tool_result" as const, tool_use_id: call.id, content: JSON.stringify(result) };
+      };
+
+      const dataCalls = customCalls.filter((c) => c.name !== "show_zone_map");
+      const mapCalls = customCalls.filter((c) => c.name === "show_zone_map");
+      const dataResults = await Promise.all(dataCalls.map(runCall));
+      const mapResults: Anthropic.ToolResultBlockParam[] = [];
+      for (const call of mapCalls) mapResults.push(await runCall(call));
+      // Keep results in the same order as the tool_use blocks.
+      const byId = new Map([...dataResults, ...mapResults].map((r) => [r.tool_use_id, r]));
+      const toolResults = customCalls.map((c) => byId.get(c.id)!);
 
       messages.push({ role: "user", content: toolResults });
     }

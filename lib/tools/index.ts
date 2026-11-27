@@ -62,6 +62,21 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "show_zone_map",
+    description:
+      "Display a zone map under your reply with markers for quest givers (!) and turn-ins (?), using ForeverDB coordinates. Call it once per zone you recommend (at most 3 per reply), passing the IDs of the quests you are recommending there. Works best right after get_leveling_quests or lookup_forever_quest, but any quest ID works. Only positions inside the named zone are plotted.",
+    input_schema: {
+      type: "object",
+      properties: {
+        zone: { type: "string", description: "Zone name exactly as the quest data names it, e.g. 'Riverglades', 'Stranglethorn Vale'" },
+        quest_ids: { type: "array", items: { type: "number" }, description: "Quest IDs to plot (max 40)" },
+        include: { type: "string", enum: ["starts", "ends", "both"], description: "Quest givers, turn-ins, or both (default both)" },
+        title: { type: "string", description: "Optional short caption, e.g. 'Riverglades: first pass'" },
+      },
+      required: ["zone", "quest_ids"],
+    },
+  },
+  {
     name: "search_forever_items",
     description:
       "Search WoW: Forever's item database by name to get item IDs and basic info. Known to be unreliable on Forever (sometimes returns no real matches) — if it comes back empty, use web_search on wowhead.com/forever.",

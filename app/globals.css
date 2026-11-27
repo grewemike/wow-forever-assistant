@@ -257,3 +257,123 @@ body {
 .footer-credit a {
   color: var(--text-dim);
 }
+
+/* ---- zone maps ---- */
+
+.zonemap {
+  margin: 12px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+
+.zonemap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+}
+
+.zonemap-zone {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.zonemap-legend {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zonemap-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.zm-bg { fill: #1b1a24; }
+.zm-grid line { stroke: rgba(255, 255, 255, 0.07); stroke-width: 1; }
+.zm-axis { fill: rgba(255, 255, 255, 0.28); font-size: 13px; }
+.zm-watermark {
+  fill: rgba(255, 255, 255, 0.05);
+  font-size: 64px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  letter-spacing: 0.05em;
+}
+
+.zm-marker { cursor: pointer; outline: none; }
+.zm-dot {
+  stroke: #1a1206;
+  stroke-width: 3;
+  transition: r 0.12s ease;
+}
+.zm-marker.start .zm-dot { fill: #f2c94c; }
+.zm-marker.end .zm-dot { fill: #8fb8ff; }
+.zm-marker.unconfirmed .zm-dot { stroke-dasharray: 5 4; stroke: #fff; fill-opacity: 0.75; }
+.zm-marker.active .zm-dot { stroke: #fff; }
+.zm-glyph {
+  fill: #1a1206;
+  font-size: 18px;
+  font-weight: 800;
+  text-anchor: middle;
+  pointer-events: none;
+}
+.zm-badge { fill: #0f0e15; stroke: rgba(255, 255, 255, 0.5); stroke-width: 1.5; }
+.zm-num {
+  fill: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.zm-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #1a1206;
+  flex: none;
+}
+.zm-key.start { background: #f2c94c; }
+.zm-key.end { background: #8fb8ff; }
+
+.zonemap-list {
+  margin: 0;
+  padding: 6px 12px 6px 34px;
+  font-size: 0.8rem;
+  max-height: 220px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.zonemap-list li {
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.zonemap-list li.active { background: rgba(255, 255, 255, 0.06); }
+.zonemap-list li .zm-key { margin-right: 6px; vertical-align: -3px; }
+.zm-npc { color: var(--text); font-weight: 600; margin-right: 6px; }
+.zm-coords { color: var(--text-dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+.zm-warn { color: #e8b04a; font-weight: 400; font-size: 0.72rem; }
+.zm-quests { color: var(--text-dim); }
+.zm-quests a { color: var(--text-dim); }
+
+.zonemap-credit {
+  padding: 4px 12px 8px;
+  font-size: 0.68rem;
+  color: var(--text-dim);
+}
+.zonemap-credit a { color: var(--text-dim); }

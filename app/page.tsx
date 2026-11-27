@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, FormEvent, KeyboardEvent } from "react";
 import ReactMarkdown from "react-markdown";
+import ZoneMap, { type ZoneMapData } from "./ZoneMap";
 
 type TurnCost = {
   usd: number;
@@ -30,6 +31,7 @@ type UiMessage = {
   role: "user" | "assistant" | "error";
   text: string;
   cost?: TurnCost;
+  maps?: ZoneMapData[];
 };
 
 function usd(n: number): string {
@@ -142,7 +144,7 @@ export default function Home() {
       rawMessagesRef.current = data.messages ?? rawMessagesRef.current;
       setUiMessages((prev) => [
         ...prev,
-        { role: "assistant", text: data.reply || "(no reply)", cost: data.cost },
+        { role: "assistant", text: data.reply || "(no reply)", cost: data.cost, maps: data.maps },
       ]);
     } catch (err) {
       setUiMessages((prev) => [
@@ -182,6 +184,7 @@ export default function Home() {
         {uiMessages.map((m, i) => (
           <div key={i} className={`bubble ${m.role}`}>
             <ReactMarkdown>{m.text}</ReactMarkdown>
+            {m.maps?.map((map, j) => <ZoneMap key={j} map={map} />)}
             {m.cost && m.cost.usd > 0 && (
               <div
                 className="bubble-cost"

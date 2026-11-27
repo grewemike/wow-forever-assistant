@@ -100,6 +100,7 @@ export function slimQuest(q: any) {
     side: pick(q, "side", "faction"),
     starts: place(q?.starts),
     ends: place(q?.ends),
+    guide: pick(q, "guide", "guideUrl", "url"),
   };
 }
 
