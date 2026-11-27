@@ -59,13 +59,29 @@ function pick(obj: any, ...keys: string[]): any {
   return null;
 }
 
+/**
+ * ForeverDB sometimes sends a zone as an object (e.g. { id, name }) rather
+ * than a plain string — flatten it to the name so it doesn't print as
+ * "[object Object]".
+ */
+export function zoneName(z: any): string | null {
+  if (z === null || z === undefined) return null;
+  if (typeof z === "string") return z || null;
+  if (typeof z === "number") return String(z);
+  if (typeof z === "object") {
+    const n = z.name ?? z.zone ?? z.title ?? z.zoneName ?? null;
+    return typeof n === "string" ? n : n !== null ? zoneName(n) : null;
+  }
+  return null;
+}
+
 function place(p: any) {
   if (!p) return null;
   const loc = p.location ?? {};
   return {
     type: p.type ?? null,
     name: p.name ?? null,
-    zone: loc.zone ?? null,
+    zone: zoneName(loc.zone),
     x: loc.x ?? null,
     y: loc.y ?? null,
     instance: p.instance ?? null,
@@ -80,7 +96,7 @@ export function slimQuest(q: any) {
     name: pick(q, "name", "title"),
     level: pick(q, "level", "questLevel", "quest_level"),
     min_level: pick(q, "minLevel", "requiredLevel", "required_level", "min_level"),
-    zone: pick(q, "zone", "zoneName", "zone_name"),
+    zone: zoneName(pick(q, "zone", "zoneName", "zone_name")),
     side: pick(q, "side", "faction"),
     starts: place(q?.starts),
     ends: place(q?.ends),

@@ -19,6 +19,23 @@ type LevelingInput = {
 
 const MAX_RETURNED = 60;
 
+// In Classic-style quest data, class and profession quests are filed under the
+// class/profession name instead of a real zone. Use that to drop quests the
+// character can't take.
+const CLASSES = ["warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"];
+const PROFESSIONS = [
+  "alchemy", "blacksmithing", "enchanting", "engineering", "herbalism", "leatherworking",
+  "mining", "skinning", "tailoring", "cooking", "first aid", "fishing",
+];
+
+function notForThisCharacter(zone: string | null, charClass: string, profs: Set<string>): string | null {
+  if (!zone) return null;
+  const z = zone.trim().toLowerCase();
+  if (CLASSES.includes(z) && z !== charClass) return "other_class";
+  if (PROFESSIONS.includes(z) && !profs.has(z)) return "profession_not_learned";
+  return null;
+}
+
 /**
  * Quests the character has NOT done yet, around their level (or in a zone).
  * Blizzard supplies level, faction and the completed-quest list; ForeverDB
@@ -67,8 +84,25 @@ export async function getLevelingQuests(input: LevelingInput) {
 
   const doneIds = new Set(done.quests.map((q) => q.id));
   const all = ((search as any).quests ?? []).map(slimQuest);
+
+  const charClass = String(c.class ?? "").toLowerCase();
+  const profs = new Set<string>(
+    [...(c.professions?.primaries ?? []), ...(c.professions?.secondaries ?? [])]
+      .map((p: any) => String(p?.name ?? "").toLowerCase())
+      .filter(Boolean)
+  );
+  const filteredOut = { other_class: 0, profession_not_learned: 0 };
+
   const remaining = all
-    .filter((q: any) => Number.isFinite(q.id) && !doneIds.has(q.id))
+    .filter((q: any) => {
+      if (!Number.isFinite(q.id) || doneIds.has(q.id)) return false;
+      const reason = notForThisCharacter(q.zone, charClass, profs);
+      if (reason) {
+        filteredOut[reason as keyof typeof filteredOut]++;
+        return false;
+      }
+      return true;
+    })
     .sort((a: any, b: any) => (a.level ?? 0) - (b.level ?? 0));
 
   // Which zones have the most quests left — a quick read on where to go next.
@@ -88,6 +122,7 @@ export async function getLevelingQuests(input: LevelingInput) {
     completed_count: done.count,
     quests_in_range: all.length,
     quests_not_done: remaining.length,
+    hidden_not_for_this_character: filteredOut,
     zones_with_most_left,
     quests: remaining.slice(0, MAX_RETURNED),
     more_not_shown: Math.max(0, remaining.length - MAX_RETURNED),
