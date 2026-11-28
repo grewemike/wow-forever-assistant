@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, FormEvent, KeyboardEvent } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import ZoneMap, { type ZoneMapData } from "./ZoneMap";
 
 type TurnCost = {
@@ -32,6 +33,17 @@ type UiMessage = {
   text: string;
   cost?: TurnCost;
   maps?: ZoneMapData[];
+};
+
+// Tables scroll sideways inside the bubble instead of stretching it, and
+// links open in a new tab so the chat isn't lost.
+const markdownComponents: Components = {
+  table: ({ node, ...props }) => (
+    <div className="md-table-wrap">
+      <table {...props} />
+    </div>
+  ),
+  a: ({ node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
 };
 
 function usd(n: number): string {
@@ -183,7 +195,13 @@ export default function Home() {
       <div className="messages">
         {uiMessages.map((m, i) => (
           <div key={i} className={`bubble ${m.role}`}>
-            <ReactMarkdown>{m.text}</ReactMarkdown>
+            {m.role === "user" ? (
+              <div className="user-text">{m.text}</div>
+            ) : (
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                {m.text}
+              </ReactMarkdown>
+            )}
             {m.maps?.map((map, j) => <ZoneMap key={j} map={map} />)}
             {m.cost && m.cost.usd > 0 && (
               <div

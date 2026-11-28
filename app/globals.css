@@ -72,8 +72,12 @@ body {
   border-radius: 12px;
   line-height: 1.5;
   font-size: 0.95rem;
-  white-space: pre-wrap;
   word-wrap: break-word;
+}
+
+/* Keep the user's own line breaks; markdown replies handle their own spacing. */
+.user-text {
+  white-space: pre-wrap;
 }
 
 .bubble.user {
@@ -377,3 +381,82 @@ body {
   color: var(--text-dim);
 }
 .zonemap-credit a { color: var(--text-dim); }
+
+/* ---- reply formatting ---- */
+
+.bubble.assistant h1,
+.bubble.assistant h2,
+.bubble.assistant h3,
+.bubble.assistant h4 {
+  margin: 16px 0 6px;
+  line-height: 1.3;
+  color: var(--text);
+}
+.bubble.assistant h1 { font-size: 1.15rem; }
+.bubble.assistant h2 { font-size: 1.05rem; }
+.bubble.assistant h3 { font-size: 0.98rem; }
+.bubble.assistant h4 { font-size: 0.92rem; color: var(--text-dim); }
+.bubble.assistant > :first-child { margin-top: 0; }
+
+.bubble.assistant ul,
+.bubble.assistant ol {
+  margin: 4px 0 10px;
+  padding-left: 22px;
+}
+.bubble.assistant li { margin: 2px 0; }
+.bubble.assistant li > p { margin: 0; }
+.bubble.assistant li > ul,
+.bubble.assistant li > ol { margin: 2px 0 4px; }
+
+.bubble.assistant strong { color: var(--text); }
+
+.bubble.assistant blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--accent);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 0 6px 6px 0;
+  color: var(--text-dim);
+}
+
+.bubble.assistant hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+}
+
+.md-table-wrap {
+  margin: 8px 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.md-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.md-table-wrap th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.md-table-wrap td {
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  vertical-align: top;
+}
+.md-table-wrap tr:last-child td { border-bottom: none; }
+.md-table-wrap tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+.md-table-wrap tbody tr:hover td { background: rgba(255, 255, 255, 0.05); }
+.md-table-wrap th[style*="right"],
+.md-table-wrap td[style*="right"] { text-align: right; }
+.md-table-wrap td:first-child { white-space: nowrap; }

@@ -1,21 +1,20 @@
 @echo off
-rem Installs dependencies (first run only) and starts the WoW: Forever assistant.
+rem Installs any new dependencies and starts the WoW: Forever assistant.
 cd /d "%~dp0"
 
 if not exist ".env.local" (
-  echo .env.local is missing. Copy it from ..\wow-assistant first.
+  echo .env.local is missing. Copy .env.local.example to .env.local and add your keys.
   pause
   exit /b 1
 )
 
-if not exist "node_modules" (
-  echo Installing dependencies...
-  call npm install
-  if errorlevel 1 (
-    echo npm install failed.
-    pause
-    exit /b 1
-  )
+rem Quick when nothing has changed; picks up new packages after an update.
+echo Checking dependencies...
+call npm install --no-audit --no-fund
+if errorlevel 1 (
+  echo npm install failed.
+  pause
+  exit /b 1
 )
 
 echo Starting dev server at http://localhost:3000 ...
