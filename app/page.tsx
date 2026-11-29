@@ -46,6 +46,92 @@ const markdownComponents: Components = {
   a: ({ node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
 };
 
+type SavedCharacter = { name: string; surname: string; region: string };
+const CHARACTER_KEY = "forever-assistant:character";
+
+function loadCharacter(): SavedCharacter | null {
+  try {
+    const raw = localStorage.getItem(CHARACTER_KEY);
+    const c = raw ? JSON.parse(raw) : null;
+    return c?.name && c?.surname ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCharacter(c: SavedCharacter | null) {
+  try {
+    if (c) localStorage.setItem(CHARACTER_KEY, JSON.stringify(c));
+    else localStorage.removeItem(CHARACTER_KEY);
+  } catch {
+    // storage unavailable — the setting just won't persist
+  }
+}
+
+function CharacterPicker({
+  character,
+  onChange,
+}: {
+  character: SavedCharacter | null;
+  onChange: (c: SavedCharacter | null) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(character?.name ?? "");
+  const [surname, setSurname] = useState(character?.surname ?? "");
+  const [region, setRegion] = useState(character?.region ?? "us");
+
+  function startEdit() {
+    setName(character?.name ?? "");
+    setSurname(character?.surname ?? "");
+    setRegion(character?.region ?? "us");
+    setEditing(true);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || !surname.trim()) return;
+    onChange({ name: name.trim(), surname: surname.trim(), region });
+    setEditing(false);
+  }
+
+  if (editing) {
+    return (
+      <form className="charpick editing" onSubmit={submit}>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" maxLength={24} autoFocus />
+        <input value={surname} onChange={(e) => setSurname(e.target.value)} placeholder="Surname" maxLength={24} />
+        <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region">
+          <option value="us">US</option>
+          <option value="eu">EU</option>
+          <option value="kr">KR</option>
+          <option value="tw">TW</option>
+        </select>
+        <button type="submit" disabled={!name.trim() || !surname.trim()}>Save</button>
+        <button type="button" className="ghost" onClick={() => setEditing(false)}>Cancel</button>
+      </form>
+    );
+  }
+
+  return (
+    <div className="charpick">
+      {character ? (
+        <>
+          <span className="charpick-label">Playing as</span>
+          <span className="charpick-name">
+            {character.name} {character.surname}
+          </span>
+          <span className="charpick-region">{character.region.toUpperCase()}</span>
+          <button type="button" className="link" onClick={startEdit}>Change</button>
+          <button type="button" className="link" onClick={() => onChange(null)}>Clear</button>
+        </>
+      ) : (
+        <button type="button" className="link" onClick={startEdit}>
+          + Set your character, so you don't have to name it each time
+        </button>
+      )}
+    </div>
+  );
+}
+
 function usd(n: number): string {
   if (n > 0 && n < 0.01) return `$${n.toFixed(4)}`;
   return `$${n.toFixed(2)}`;
@@ -107,6 +193,18 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [chatUsd, setChatUsd] = useState(0);
+  const [character, setCharacter] = useState<SavedCharacter | null>(null);
+
+  // Read the saved character after mount (localStorage isn't available during
+  // server rendering).
+  useEffect(() => {
+    setCharacter(loadCharacter());
+  }, []);
+
+  function changeCharacter(c: SavedCharacter | null) {
+    setCharacter(c);
+    saveCharacter(c);
+  }
   // Opaque conversation history in Anthropic's message format, round-tripped
   // to the server on every request so the API stays stateless.
   const rawMessagesRef = useRef<unknown[]>([]);
@@ -137,7 +235,7 @@ export default function Home() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: rawMessagesRef.current, message: text }),
+        body: JSON.stringify({ messages: rawMessagesRef.current, message: text, character }),
       });
       const data = await res.json();
 
@@ -189,6 +287,7 @@ export default function Home() {
             <p>Verified against Blizzard's Forever API and live Forever guides, not vanilla-era memory.</p>
           </div>
         </div>
+        <CharacterPicker character={character} onChange={changeCharacter} />
         <UsagePanel usage={usage} chatUsd={chatUsd} />
       </div>
 

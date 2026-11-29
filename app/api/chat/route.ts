@@ -6,6 +6,7 @@ import { TOOL_DEFINITIONS, dispatchTool } from "@/lib/tools";
 import { addCosts, costOf, ZERO_COST } from "@/lib/pricing";
 import { getUsageSummary, recordSpend } from "@/lib/usageStore";
 import { buildZoneMap, QuestRegistry, type ZoneMap } from "@/lib/maps";
+import { CHARACTER_NOTE_PREFIX, compactHistory, slimForModel } from "@/lib/history";
 
 export const runtime = "nodejs";
 
@@ -14,13 +15,19 @@ const CUSTOM_TOOL_NAMES = new Set(TOOL_DEFINITIONS.map((t) => t.name));
 const TOOLS: Anthropic.Messages.ToolUnion[] = [
   ...TOOL_DEFINITIONS,
   // Server-side tool — Anthropic runs the search, no client execution needed.
-  { type: "web_search_20260209", name: "web_search" },
+  // max_uses caps searches per request: each costs $0.01 plus the tokens of
+  // the pages it pulls in, which is often the most expensive part of a reply.
+  { type: "web_search_20260209", name: "web_search", max_uses: 3 },
 ];
 
 const MAX_TOOL_ITERATIONS = 6;
 
 export async function POST(req: NextRequest) {
-  let body: { messages?: Anthropic.MessageParam[]; message?: string };
+  let body: {
+    messages?: Anthropic.MessageParam[];
+    message?: string;
+    character?: { name?: string; surname?: string; region?: string } | null;
+  };
   try {
     body = await req.json();
   } catch {
@@ -34,18 +41,43 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const priorMessages = body.messages ?? [];
+  // Finished turns are reduced to question + answer before re-sending — see
+  // lib/history.ts. This is the biggest saving on longer chats.
+  const priorMessages = compactHistory(body.messages ?? []);
   const userText = body.message ?? "";
   if (!userText.trim() && priorMessages.length === 0) {
     return NextResponse.json({ error: "Empty message" }, { status: 400 });
   }
+
+  // Saved "my character" from the app settings, so the assistant can look the
+  // character up straight away instead of asking or answering generically.
+  const clean = (v: unknown, max: number) =>
+    typeof v === "string" ? v.replace(/[^\p{L}\p{N}' -]/gu, "").trim().slice(0, max) : "";
+  const charName = clean(body.character?.name, 24);
+  const charSurname = clean(body.character?.surname, 24);
+  const charRegion = ["us", "eu", "kr", "tw"].includes(String(body.character?.region)) ? String(body.character?.region) : "";
+  const characterNote =
+    charName && charSurname
+      ? `${CHARACTER_NOTE_PREFIX} ${charName} ${charSurname}${charRegion ? ` (region ${charRegion})` : ""}. ` +
+        `Use this character whenever a question depends on the player's own character (level, gear, quests, ` +
+        `talents, professions, "what should I do next") and no other character is named. Don't look it up for ` +
+        `general questions that don't need it.`
+      : "";
 
   const messages: Anthropic.MessageParam[] = [
     ...priorMessages,
     // Content as an array (not a bare string) so markCacheBreakpoint below has
     // a content block it can tag, uniformly with tool_result messages.
     ...(userText.trim()
-      ? [{ role: "user" as const, content: [{ type: "text" as const, text: userText }] }]
+      ? [
+          {
+            role: "user" as const,
+            content: [
+              ...(characterNote ? [{ type: "text" as const, text: characterNote }] : []),
+              { type: "text" as const, text: userText },
+            ],
+          },
+        ]
       : []),
   ];
 
@@ -88,9 +120,13 @@ export async function POST(req: NextRequest) {
     const idx = messages.length - 1;
     const content = messages[idx]?.content;
     if (Array.isArray(content) && content.length > 0) {
+      // 5-minute cache for the conversation: writing to it costs 1.25x input
+      // vs 2x for the 1-hour cache, and a chat's next message or tool step
+      // almost always comes within 5 minutes. (The system prompt, which never
+      // changes, keeps the 1-hour cache.)
       (content[content.length - 1] as { cache_control?: unknown }).cache_control = {
         type: "ephemeral",
-        ttl: "1h",
+        ttl: "5m",
       };
       cacheMarkedIndex = idx;
     }
@@ -180,7 +216,12 @@ export async function POST(req: NextRequest) {
           result = await dispatchTool(call.name, call.input);
           registry.ingest(call.name, result);
         }
-        return { type: "tool_result" as const, tool_use_id: call.id, content: JSON.stringify(result) };
+        // Maps above used the full result; Claude gets the trimmed version.
+        return {
+          type: "tool_result" as const,
+          tool_use_id: call.id,
+          content: JSON.stringify(slimForModel(result) ?? {}),
+        };
       };
 
       const dataCalls = customCalls.filter((c) => c.name !== "show_zone_map");

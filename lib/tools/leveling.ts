@@ -17,7 +17,8 @@ type LevelingInput = {
   force_refresh?: boolean;
 };
 
-const MAX_RETURNED = 60;
+// 40 is plenty to plan a few hubs; each extra quest record costs tokens on every step.
+const MAX_RETURNED = 40;
 
 // In Classic-style quest data, class and profession quests are filed under the
 // class/profession name instead of a real zone. Use that to drop quests the

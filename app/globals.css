@@ -460,3 +460,55 @@ body {
 .md-table-wrap th[style*="right"],
 .md-table-wrap td[style*="right"] { text-align: right; }
 .md-table-wrap td:first-child { white-space: nowrap; }
+
+/* ---- saved character ---- */
+
+.charpick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 10px;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.charpick-label { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.7rem; }
+.charpick-name { color: var(--text); font-weight: 600; }
+.charpick-region {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.charpick button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.charpick button.link:hover { text-decoration: underline; }
+.charpick.editing input,
+.charpick.editing select {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 5px 8px;
+  font-size: 0.82rem;
+  font-family: inherit;
+}
+.charpick.editing input { width: 130px; }
+.charpick.editing button {
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--accent);
+  color: #1a1206;
+  font-weight: 600;
+}
+.charpick.editing button:disabled { opacity: 0.5; cursor: default; }
+.charpick.editing button.ghost { background: none; color: var(--text-dim); font-weight: 400; }
