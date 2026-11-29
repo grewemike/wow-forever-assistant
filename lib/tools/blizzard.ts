@@ -350,3 +350,69 @@ export async function getCompletedQuests(
     return { slug, region, count: quests.length, quests, fetched_at: new Date().toISOString() };
   });
 }
+
+// ---------------------------------------------------------------- quest log
+
+export type CurrentQuests =
+  | { error: string; status?: number; slug?: string; note?: string }
+  | {
+      slug: string;
+      region: Region;
+      count: number;
+      quests: { id: number; name: string }[];
+      fetched_at: string;
+      note?: string;
+    };
+
+/**
+ * Quests currently in the character's quest log (Blizzard's "in progress"
+ * list). Undocumented for Forever: the endpoint is reported working, but
+ * whether it returns the quest log hasn't been confirmed, so an empty or
+ * unexpected response is reported plainly rather than treated as "no quests".
+ * Like all profile data, it's as of the character's last logout.
+ */
+export async function getCurrentQuests(
+  name: string,
+  surname: string,
+  regionInput?: string,
+  forceRefresh = false
+): Promise<CurrentQuests> {
+  const region = normalizeRegion(regionInput);
+  const slug = characterSlug(name, surname);
+  const key = `forever:${region}:quest-log:${slug}`;
+  if (forceRefresh) invalidate(key);
+
+  return cached(key, FIVE_MINUTES, async () => {
+    const data = await foreverGet(
+      region,
+      "profile",
+      `/profile/wow/character/${slug}/quests`,
+      {},
+      { fresh: forceRefresh }
+    );
+    if (data?.error) {
+      return {
+        ...data,
+        slug,
+        note:
+          data.status === 404
+            ? "Blizzard returned 404 for the quest log. Either the character isn't found (level 10+ and logged out at least once) or Forever doesn't serve this endpoint."
+            : undefined,
+      };
+    }
+
+    const list = Array.isArray(data?.in_progress) ? data.in_progress : null;
+    const quests = (list ?? [])
+      .map((q: any) => ({ id: Number(q?.id), name: String(q?.name ?? "") }))
+      .filter((q: { id: number }) => Number.isFinite(q.id));
+
+    let note: string | undefined;
+    if (list === null) {
+      note = `Blizzard's response has no in_progress list (fields: ${Object.keys(data ?? {}).join(", ") || "none"}). Forever may not expose the quest log — ask the user which quests they have instead.`;
+    } else if (quests.length === 0) {
+      note =
+        "The quest log came back empty. Either the log really is empty, or Blizzard hasn't saved it since the last logout, or Forever doesn't fill this list. Ask the user to confirm rather than assuming they have no quests.";
+    }
+    return { slug, region, count: quests.length, quests, fetched_at: new Date().toISOString(), note };
+  });
+}

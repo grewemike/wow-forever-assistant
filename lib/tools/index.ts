@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { getCompletedQuests, getForeverCharacter, lookupItem, searchItems } from "./blizzard";
+import { getCompletedQuests, getCurrentQuests, getForeverCharacter, lookupItem, searchItems } from "./blizzard";
 import { getLevelingQuests, getQuestInfo } from "./leveling";
 
 const REGION_PROP = {
@@ -42,6 +42,21 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
         min_level: { type: "number", description: "Optional lowest quest level (default: character level - 3)" },
         max_level: { type: "number", description: "Optional highest quest level (default: character level + 3)" },
         force_refresh: { type: "boolean", description: "Set true if the user says their progress changed or the data looks stale." },
+      },
+      required: ["name", "surname"],
+    },
+  },
+  {
+    name: "get_current_quests",
+    description:
+      "List the quests currently in a WoW: Forever character's quest log (id + name), from Blizzard, as of their last logout. Use when the user asks what's in their log, wants to plan a route around quests they already have, or asks which of their current quests to do first. If it comes back empty or unavailable, say so and ask the user which quests they have.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        surname: { type: "string" },
+        region: REGION_PROP,
+        force_refresh: { type: "boolean" },
       },
       required: ["name", "surname"],
     },
@@ -124,6 +139,8 @@ export async function dispatchTool(name: string, input: any): Promise<unknown> {
         return await getQuestInfo(input.quest_id, input.region);
       case "get_leveling_quests":
         return await getLevelingQuests(input);
+      case "get_current_quests":
+        return await getCurrentQuests(input.name, input.surname, input.region, input.force_refresh === true);
       case "get_completed_quests":
         return await getCompletedQuests(input.name, input.surname, input.region, input.force_refresh === true);
       default:

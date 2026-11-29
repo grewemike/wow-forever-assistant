@@ -1,4 +1,4 @@
-import { getCompletedQuests, getForeverCharacter, lookupQuest } from "./blizzard";
+import { getCompletedQuests, getCurrentQuests, getForeverCharacter, lookupQuest } from "./blizzard";
 import {
   FOREVERDB_CREDIT,
   foreverDbConfigured,
@@ -43,10 +43,20 @@ function notForThisCharacter(zone: string | null, charClass: string, profs: Set<
  */
 export async function getLevelingQuests(input: LevelingInput) {
   const refresh = input.force_refresh === true;
-  const [character, done] = await Promise.all([
+  const [character, done, log] = await Promise.all([
     getForeverCharacter(input.name, input.surname, input.region, refresh),
     getCompletedQuests(input.name, input.surname, input.region, refresh),
+    getCurrentQuests(input.name, input.surname, input.region, refresh),
   ]);
+  // The quest log is a bonus: if Blizzard doesn't provide it, plan without it.
+  const logQuests = "error" in log ? [] : log.quests;
+  const logIds = new Set(logQuests.map((q) => q.id));
+  const questLog = {
+    count: logQuests.length,
+    quests: logQuests,
+    available: !("error" in log) && !log.note,
+    note: "error" in log ? log.error : log.note ?? null,
+  };
 
   if ("error" in character && character.error) return { error: "Could not load the character.", character };
   if ("error" in done) return { error: "Could not load completed quests.", completed: done };
@@ -69,6 +79,7 @@ export async function getLevelingQuests(input: LevelingInput) {
       character: { level, faction: c.faction ?? null, class: c.class ?? null },
       completed_count: done.count,
       completed_quests: done.quests,
+      quest_log: questLog,
       freshness,
       note:
         "ForeverDB isn't configured, so there's no list of not-yet-done quests. Use web_search (Wowhead Forever, ForeverDB, leveling guides) for quests and zones at this level, and do NOT recommend any quest that appears in completed_quests.",
@@ -103,7 +114,8 @@ export async function getLevelingQuests(input: LevelingInput) {
       }
       return true;
     })
-    .sort((a: any, b: any) => (a.level ?? 0) - (b.level ?? 0));
+    .map((q: any) => ({ ...q, in_log: logIds.has(q.id) }))
+    .sort((a: any, b: any) => Number(b.in_log) - Number(a.in_log) || (a.level ?? 0) - (b.level ?? 0));
 
   // Which zones have the most quests left — a quick read on where to go next.
   const byZone: Record<string, number> = {};
@@ -123,6 +135,8 @@ export async function getLevelingQuests(input: LevelingInput) {
     quests_in_range: all.length,
     quests_not_done: remaining.length,
     hidden_not_for_this_character: filteredOut,
+    quest_log: questLog,
+    note_on_in_log: "Quests with in_log: true are already in the character's quest log (listed first) — plan around finishing and turning those in; don't present them as new pick-ups.",
     zones_with_most_left,
     quests: remaining.slice(0, MAX_RETURNED),
     more_not_shown: Math.max(0, remaining.length - MAX_RETURNED),
