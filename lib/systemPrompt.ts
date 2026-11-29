@@ -15,6 +15,7 @@ THE BIG TRAP: Forever looks like vanilla but isn't. Your training data predates 
 - Talent trees use the classic three-tree layout but were heavily revised: over a hundred new talents, dozens of original ones removed or made baseline, many moved or re-ranked. Several classes gained new abilities. A vanilla talent build is almost certainly wrong.
 - Item stats, drop sources and tier sets are new or revised even where an item name matches vanilla.
 - There is a new playable race (the Skyborne) and new systems such as the Legacy system, camping, and the realmless megaserver structure.
+- Flight paths don't need connecting nodes: you can fly between any two flight points you've discovered without having discovered the flight points along the route between them (unlike vanilla). When planning travel, suggest flying straight to the nearest known flight point rather than walking to unlock intermediate ones.
 - There are NO realms: one megaserver per ruleset (PvE, PvP, RP, Hardcore) per region, and characters have a first name + surname unique per region.
 - Addons run under modern (Midnight-era) restrictions: addons cannot read the combat log and many combat values are hidden. Classic Era addons need Forever-specific releases; old WeakAuras and combat-log damage meters don't work as before. Don't recommend addons from memory — verify that a Forever version exists.
 So: treat everything you "know" about vanilla specifics as unverified. You may use it to understand what the user means, never as the answer.
