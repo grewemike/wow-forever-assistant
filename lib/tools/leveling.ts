@@ -87,11 +87,15 @@ export async function getLevelingQuests(input: LevelingInput) {
     };
   }
 
-  // Default band: a little below to a little above the character's level.
-  const minLevel = input.min_level ?? (level !== null ? Math.max(1, level - 3) : undefined);
+  // Default band: just below to a little above the character's level. Quests
+  // more than 2 levels below give little XP, so they aren't worth routing for.
+  const minLevel = input.min_level ?? (level !== null ? Math.max(1, level - 2) : undefined);
   const maxLevel = input.max_level ?? (level !== null ? Math.min(60, level + 3) : undefined);
 
-  const search = await searchQuestsAll({ zone: input.zone, minLevel, maxLevel, side }, input.zone ? 3 : 5);
+  // ForeverDB returns quests sorted by ID with no other ordering, and Forever's
+  // new quests tend to have the highest IDs — so read the whole range rather
+  // than stopping early, or new content is what gets cut. Cached for a day.
+  const search = await searchQuestsAll({ zone: input.zone, minLevel, maxLevel, side }, 15);
   if ("error" in search && search.error) return { error: "ForeverDB quest search failed.", details: search, completed_count: done.count, freshness };
 
   const doneIds = new Set(done.quests.map((q) => q.id));
@@ -105,7 +109,7 @@ export async function getLevelingQuests(input: LevelingInput) {
   );
   const filteredOut = { other_class: 0, profession_not_learned: 0 };
 
-  const remaining = all
+  const notDone = all
     .filter((q: any) => {
       if (!Number.isFinite(q.id) || doneIds.has(q.id)) return false;
       const reason = notForThisCharacter(q.zone, charClass, profs);
@@ -115,36 +119,92 @@ export async function getLevelingQuests(input: LevelingInput) {
       }
       return true;
     })
-    .map((q: any) => ({ ...q, in_log: logIds.has(q.id) }))
-    .sort((a: any, b: any) => Number(b.in_log) - Number(a.in_log) || (a.level ?? 0) - (b.level ?? 0));
+    .map((q: any) => ({ ...q, in_log: logIds.has(q.id), players: playersSeen(q) }));
 
-  // Which zones have the most quests left — a quick read on where to go next.
-  const byZone: Record<string, number> = {};
-  for (const q of remaining) {
+  // Only quests players have actually seen in Forever are recommended. Quests
+  // ForeverDB knows only from original Classic data may not exist in Forever.
+  // Unknown-source quests fill in only when confirmed ones are scarce.
+  const seen = notDone.filter((q: any) => q.in_forever === "seen");
+  const unknown = notDone.filter((q: any) => q.in_forever === "unknown");
+  const classicOnly = notDone.filter((q: any) => q.in_forever === "classic_only");
+  const usable = seen.length >= 15 ? seen : [...seen, ...unknown];
+
+  // Rank: quests already in the log first, then closeness to the character's
+  // level (at or above beats below), then how many players have done it.
+  const levelScore = (q: any) => {
+    if (level === null || typeof q.level !== "number") return 5;
+    const d = q.level - level;
+    return d >= 0 ? d : -d * 1.5;
+  };
+  const ranked = [...usable].sort(
+    (a: any, b: any) =>
+      Number(b.in_log) - Number(a.in_log) ||
+      levelScore(a) - levelScore(b) ||
+      (b.players ?? 0) - (a.players ?? 0)
+  );
+
+  // Zone summary from usable quests only: how many, what levels, and how
+  // many players have been seen doing them — a read on where people level now.
+  type ZoneAgg = { zone: string; quests_left: number; in_log: number; min_level: number; max_level: number; players_seen: number };
+  const zones = new Map<string, ZoneAgg>();
+  for (const q of usable) {
     const z = q.zone ?? q.starts?.zone ?? "Unknown";
-    byZone[z] = (byZone[z] ?? 0) + 1;
+    const agg = zones.get(z) ?? { zone: z, quests_left: 0, in_log: 0, min_level: 99, max_level: 0, players_seen: 0 };
+    agg.quests_left++;
+    if (q.in_log) agg.in_log++;
+    if (typeof q.level === "number") {
+      agg.min_level = Math.min(agg.min_level, q.level);
+      agg.max_level = Math.max(agg.max_level, q.level);
+    }
+    agg.players_seen += q.players ?? 0;
+    zones.set(z, agg);
   }
-  const zones_with_most_left = Object.entries(byZone)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([zone, count]) => ({ zone, quests_left: count }));
+  const zones_ranked = [...zones.values()]
+    .map((z) => ({ ...z, min_level: z.min_level === 99 ? null : z.min_level, max_level: z.max_level || null }))
+    .sort((a, b) => b.quests_left - a.quests_left || b.players_seen - a.players_seen)
+    .slice(0, 10);
+
+  // The log can hold quests far below the character's level (outgrown). Flag
+  // them so they aren't used to pick a zone.
+  const outgrownInLog = logQuests.filter((lq) => {
+    const rec = all.find((q: any) => q.id === lq.id);
+    return !rec; // not in the level band searched → below/above range
+  }).length;
 
   return {
     character: { level, faction: c.faction ?? null, class: c.class ?? null },
     filters: { zone: input.zone ?? null, min_level: minLevel ?? null, max_level: maxLevel ?? null, side: side ?? null },
     completed_count: done.count,
     quests_in_range: all.length,
-    quests_not_done: remaining.length,
+    not_done: {
+      confirmed_in_forever: seen.length,
+      unknown_source: unknown.length,
+      classic_data_only: classicOnly.length,
+    },
+    classic_only_examples: classicOnly.slice(0, 6).map((q: any) => `${q.name} (${q.zone ?? "?"})`),
+    using: seen.length >= 15 ? "confirmed quests only" : "confirmed quests plus unknown-source quests (few confirmed ones in range)",
     hidden_not_for_this_character: filteredOut,
-    quest_log: questLog,
-    note_on_in_log: "Quests with in_log: true are already in the character's quest log (listed first) — plan around finishing and turning those in; don't present them as new pick-ups.",
-    zones_with_most_left,
-    quests: remaining.slice(0, MAX_RETURNED),
-    more_not_shown: Math.max(0, remaining.length - MAX_RETURNED),
+    quest_log: { ...questLog, quests_outside_level_range: outgrownInLog },
+    zones_ranked,
+    quests: ranked.slice(0, MAX_RETURNED),
+    more_not_shown: Math.max(0, ranked.length - MAX_RETURNED),
     search_truncated: (search as any).truncated ?? false,
+    planning_rules:
+      "Pick zones from zones_ranked (quest count, level fit and players_seen), not from where old log quests happen to be. " +
+      "Never recommend classic_data_only quests — they may not exist in Forever. " +
+      "Quest levels come from ForeverDB and may be original Classic values; if a zone's levels look wrong for its usual range, say so. " +
+      "Quests with in_log: true are already in the log: plan to finish them only if they're in this zone route or worth the trip.",
     freshness,
     credit: FOREVERDB_CREDIT,
   };
+}
+
+/** Highest player count ForeverDB reports for a quest's giver or turn-in. */
+function playersSeen(q: any): number | null {
+  const a = typeof q?.starts?.players === "number" ? q.starts.players : null;
+  const b = typeof q?.ends?.players === "number" ? q.ends.players : null;
+  if (a === null && b === null) return null;
+  return Math.max(a ?? 0, b ?? 0);
 }
 
 /** Quest info from both sources: Blizzard's official record and ForeverDB's guide/chain/locations. */

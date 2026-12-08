@@ -31,7 +31,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "get_leveling_quests",
     description:
-      "Plan a WoW: Forever character's leveling: returns quests they have NOT completed yet around their level (or in a named zone), with where each starts, plus which zones have the most quests left. Uses the character's live level, faction and completed-quest list from Blizzard, and the quest list from ForeverDB. Use this whenever the user asks what to do next, where to level, or which quests they're missing. If ForeverDB isn't configured it returns the completed-quest list instead so you can avoid suggesting done quests.",
+      "Plan a WoW: Forever character's leveling: returns quests confirmed in Forever that they haven't completed, near their level (or in a named zone), ranked by level fit and player activity, plus zones_ranked with quest counts, level ranges and how many players have been seen there. Uses the character's live level, faction and completed-quest list from Blizzard, and the quest list from ForeverDB. Use this whenever the user asks what to do next, where to level, or which quests they're missing. If ForeverDB isn't configured it returns the completed-quest list instead so you can avoid suggesting done quests.",
     input_schema: {
       type: "object",
       properties: {

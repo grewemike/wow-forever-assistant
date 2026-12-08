@@ -75,6 +75,20 @@ export function zoneName(z: any): string | null {
   return null;
 }
 
+/**
+ * ForeverDB labels each position "seen in WoW Forever" (with a player count)
+ * or "Classic data (CMaNGOS), not confirmed in Forever". Note the second label
+ * ALSO contains the word "Forever" — so test for "seen", and treat anything
+ * mentioning Classic/CMaNGOS/"not confirmed" as unconfirmed.
+ */
+export function seenInForever(source: unknown): boolean | null {
+  if (typeof source !== "string" || !source.trim()) return null;
+  const s = source.toLowerCase();
+  if (s.includes("not confirmed") || s.includes("classic") || s.includes("cmangos")) return false;
+  if (s.includes("seen")) return true;
+  return null;
+}
+
 function place(p: any) {
   if (!p) return null;
   const loc = p.location ?? {};
@@ -85,7 +99,8 @@ function place(p: any) {
     x: loc.x ?? null,
     y: loc.y ?? null,
     instance: p.instance ?? null,
-    confirmed_in_forever: typeof p.source === "string" ? p.source.toLowerCase().includes("forever") : null,
+    confirmed_in_forever: seenInForever(p.source),
+    players: typeof p.players === "number" ? p.players : null,
   };
 }
 
@@ -101,7 +116,29 @@ export function slimQuest(q: any) {
     starts: place(q?.starts),
     ends: place(q?.ends),
     guide: pick(q, "guide", "guideUrl", "url"),
+    in_forever: questConfidence(q),
   };
+}
+
+/**
+ * Is this quest actually in Forever?
+ * "seen": players have picked it up or turned it in in Forever.
+ * "classic_only": ForeverDB only has original Classic data for it.
+ * "unknown": no source information either way.
+ * The list endpoint says it reports "whether they're known in Forever" but
+ * doesn't name the field, so check likely top-level fields first.
+ */
+function questConfidence(q: any): "seen" | "classic_only" | "unknown" {
+  for (const k of ["knownInForever", "inForever", "seenInForever", "seen", "known", "confirmed"]) {
+    if (typeof q?.[k] === "boolean") return q[k] ? "seen" : "classic_only";
+  }
+  const top = seenInForever(q?.source);
+  if (top !== null) return top ? "seen" : "classic_only";
+  const a = seenInForever(q?.starts?.source);
+  const b = seenInForever(q?.ends?.source);
+  if (a === true || b === true) return "seen";
+  if (a === false || b === false) return "classic_only";
+  return "unknown";
 }
 
 export type QuestSearch = {
